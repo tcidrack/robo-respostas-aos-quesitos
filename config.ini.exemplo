@@ -1,0 +1,17 @@
+; Copie este arquivo para "config.ini" na pasta do robo_quesitos.exe.
+;
+; O token é o ÚNICO segredo que fica na pasta do usuário: o lançador precisa
+; dele ANTES de baixar o robo_quesitos.py do repositório privado, então não há
+; como escondê-lo. Use um token fine-grained, Contents: Read-only, restrito ao
+; repositório tcidrack/robo-respostas-aos-quesitos. Ao expirar, troca-se só
+; este arquivo — não é preciso rebuildar o .exe.
+;
+; As credenciais do Supabase NÃO ficam aqui: vão embutidas no .exe.
+; O usuário e a senha do ECO ficam no acesso.xlsx, ao lado do .exe.
+
+[assinatura]
+nome =
+cargo =
+
+[github]
+token = COLE_AQUI_O_TOKEN

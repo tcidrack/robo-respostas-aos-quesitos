@@ -1,0 +1,33 @@
+# Segredos — NUNCA versionar. Os modelos .exemplo permanecem versionáveis.
+#   acesso.xlsx          -> usuário e senha do ECO (GDF)
+#   config.ini           -> token do GitHub usado pelo lançador
+#   credenciais_embed.py -> chaves do Supabase embutidas no .exe no build
+#   secrets.json         -> alternativa ao credenciais_embed em desenvolvimento
+acesso.xlsx
+config.ini
+!config.ini.exemplo
+secrets.json
+!secrets.json.exemplo
+credenciais_embed.py
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# PyInstaller: build/ e dist/ são SAÍDA e ficam de fora, mas o .spec é ENTRADA
+# (carrega o nome do .exe e os collect-all) e VAI versionado — sem ele o build
+# não se reproduz noutra máquina.
+build*/
+dist/
+
+# Documentos gerados: têm nome e carteirinha de beneficiário (LGPD).
+# A negação vem depois, senão o modelo também seria ignorado. Os colchetes
+# precisam de escape: em .gitignore, [...] é classe de caracteres.
+/Resposta aos quesitos - *.docx
+!/Resposta aos quesitos -  \[nome do autor\].docx
+
+# Arquivos temporários do Office
+.~lock.*#
+~$*.docx
+~$*.doc
