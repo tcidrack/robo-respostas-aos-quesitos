@@ -12,11 +12,9 @@
 #     roda com o registro no Supabase desativado.
 #   - pip install pyinstaller supabase truststore requests openpyxl lxml
 #
-# console=True de proposito: os prints do robo ([banco], [lancador], erros do
-# ECO) sao o unico diagnostico quando algo falha na maquina do usuario. Para
-# esconder a janela preta, troque para console=False e rebuilde -- ciente de
-# que os prints somem.
-#
+# console=False, como nas demais automacoes: o diagnostico vai para o
+# lancador.log ao lado do .exe (ver registrar() no lancador), e o usuario
+# nao ve janela preta. Trocar para True so faz sentido ao depurar.
 from PyInstaller.utils.hooks import collect_all
 
 datas = []
@@ -81,7 +79,7 @@ exe = EXE(
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=True,
+    console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

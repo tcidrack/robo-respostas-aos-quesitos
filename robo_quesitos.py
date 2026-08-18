@@ -47,9 +47,10 @@ from requests.adapters import HTTPAdapter
 # e a geracao do documento continua funcionando.
 try:
     from supabase import create_client
-    from postgrest.types import ReturnMethod
+    from postgrest.types import CountMethod, ReturnMethod
 except ImportError:
     create_client = None
+    CountMethod = None
     ReturnMethod = None
 
 # Credenciais embutidas no lancador (.exe): o cliente NAO recebe secrets.json.
@@ -1707,10 +1708,20 @@ def registrar_resposta(dados, arquivo, itens):
     try:
         atualizacao = {k: v for k, v in registro.items() if k != "guias"}
         atualizacao["created_at"] = datetime.now().astimezone().isoformat()
-        _executar_tolerante(
-            lambda d: tbl.update(d, returning=ReturnMethod.minimal).eq(
+        # count=exact porque um UPDATE que nao casa linha nenhuma volta 204,
+        # sem erro: sem contar, o robo diria "registrado" tendo gravado nada.
+        # Foi o que aconteceu quando faltava a policy de SELECT -- o filtro
+        # `guias=eq.` nao enxergava a linha (ver respostas_quesitos.sql).
+        resposta = _executar_tolerante(
+            lambda d: tbl.update(d, count=CountMethod.exact,
+                                 returning=ReturnMethod.minimal).eq(
                 "guias", guias).execute(),
             atualizacao, removidas)
+        if getattr(resposta, "count", None) == 0:
+            return False, ("O banco não atualizou o registro das guias %s "
+                           "(nenhuma linha afetada). Confira se o "
+                           "respostas_quesitos.sql foi aplicado por inteiro. "
+                           "O documento foi gerado normalmente." % guias)
         return True, _aviso_migracao(removidas)
     except Exception as e:
         return False, ("Não consegui atualizar o registro no banco (%s). O "

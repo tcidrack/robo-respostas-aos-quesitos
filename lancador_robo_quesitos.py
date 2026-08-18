@@ -87,6 +87,30 @@ os.chdir(PASTA_APP)
 # a variavel abaixo e o caminho explicito, que ele prefere. Cinto e suspensorio.
 os.environ.setdefault("ROBO_QUESITOS_APP_DIR", PASTA_APP)
 
+# Bumpar a cada .exe distribuido: e o unico jeito de saber qual build uma
+# maquina tem sem inspecionar o binario.
+VERSAO_LANCADOR = "2026-08-18 log+aviso"
+
+
+def registrar(msg):
+    """Grava em lancador.log ao lado do .exe, alem do print.
+
+    O build usa console=False (robo_quesitos.spec), entao print() nao chega a
+    ninguem: sem este arquivo, uma falha de download fica invisivel e a maquina
+    roda a copia velha do cache sem qualquer sinal.
+    """
+    print("[lancador] %s" % msg)
+    try:
+        with open(os.path.join(PASTA_APP, "lancador.log"), "a",
+                  encoding="utf-8") as f:
+            f.write("%s - %s\n" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg))
+    except Exception:
+        # Log e diagnostico: nunca pode impedir o robo de rodar.
+        pass
+
+
+registrar("=== Lancador %s ===" % VERSAO_LANCADOR)
+
 OWNER = "tcidrack"
 REPO = "robo-respostas-aos-quesitos"
 ARQ = "robo_quesitos.py"
@@ -114,6 +138,9 @@ def _baixar(url, headers):
     return urllib.request.urlopen(req, timeout=15).read()
 
 
+baixou = False
+motivo_falha = ""
+
 if TOKEN:
     try:
         dados = _baixar(URL, {
@@ -123,17 +150,37 @@ if TOKEN:
         })
         with open(CACHE, "wb") as f:
             f.write(dados)
-        print("[lancador] versao mais recente baixada do GitHub")
+        baixou = True
+        registrar("versao mais recente baixada do GitHub (%d bytes)" % len(dados))
     except Exception as e:
-        print("[lancador] sem atualizacao (%s) - tentando cache local" % e)
+        motivo_falha = str(e)
+        registrar("FALHA no download (%s) - tentando cache local" % e)
 else:
-    print("[lancador] token do GitHub ausente no config.ini - tentando cache local")
+    motivo_falha = "token do GitHub ausente no config.ini"
+    registrar("%s - tentando cache local" % motivo_falha)
 
 if not os.path.exists(CACHE):
+    registrar("sem download e sem cache - encerrando")
     messagebox.showerror(
-        "Robo Resposta aos Quesitos",
+        "Robo Resposta aos Quesitos - Lancador",
         "Nao foi possivel baixar o robo e nao ha copia local.\n\n"
-        "Verifique o token em config.ini e a conexao com a internet.")
+        "Motivo: %s\n\n"
+        "Verifique o token no config.ini e a conexao, depois tente de novo."
+        % motivo_falha)
     sys.exit(1)
+
+if not baixou:
+    # Avisa que vai rodar codigo possivelmente desatualizado, em vez de deixar o
+    # usuario acreditando que esta na versao mais recente. Sem isto, uma maquina
+    # sem rede ou com token vencido fica travada numa versao antiga para sempre.
+    idade = datetime.fromtimestamp(os.path.getmtime(CACHE)).strftime("%d/%m/%Y %H:%M")
+    registrar("executando cache local de %s" % idade)
+    messagebox.showwarning(
+        "Robo Resposta aos Quesitos - Lancador",
+        "Nao foi possivel buscar a versao mais recente no GitHub.\n\n"
+        "Motivo: %s\n"
+        "Sera usada a copia local de %s, que pode estar desatualizada.\n\n"
+        "Se o robo apresentar problemas ja corrigidos, avise o suporte."
+        % (motivo_falha, idade))
 
 runpy.run_path(CACHE, run_name="__main__")

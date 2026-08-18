@@ -1,16 +1,26 @@
 -- ============================================================
---  Tabela "respostas_quesitos" — Robô Resposta aos Quesitos (INAS/DF)
---  1 linha por documento gerado, com upsert pelas GUIAS: regerar a
---  resposta das mesmas guias atualiza a linha, sem duplicar.
---  Rodar no SQL Editor do Supabase (mesmo projeto do Robô Parecer).
--- ============================================================
---  LGPD: sem nome e sem carteirinha do beneficiário, pela mesma
---  decisão adotada na tabela 'pareceres'. O que fica é o que serve de
---  estatística (idade, data de adesão) e o que identifica o processo
---  operacional (as guias).
+--  Robô Resposta aos Quesitos (INAS/DF) — tabela, RLS e view do painel
+--  Rodar inteiro no SQL Editor do Supabase (mesmo projeto do Robô Parecer).
+--
+--  IDEMPOTENTE: pode rodar de novo sem quebrar. Serve tanto para a base
+--  nova quanto para quem já rodou a versão anterior deste arquivo.
+--
+--  Modelo de acesso (importante, não mexer sem entender):
+--    - o ROBÔ escreve com a chave anon -> policies de INSERT e UPDATE, mais a
+--      de SELECT, sem a qual o `UPDATE ... WHERE guias` não enxerga a linha e
+--      o upsert falha em silêncio (ver seção 4);
+--    - o PAINEL lê com a mesma chave anon, pela VIEW vw_respostas_quesitos,
+--      que não expõe idade nem data de adesão;
+--    - o que mantém os dados do beneficiário fora do alcance da chave pública
+--      (ela fica visível no bundle do navegador) é PRIVILÉGIO DE COLUNA: a
+--      anon só tem SELECT nas colunas públicas. Vale para a tabela e para a
+--      view, que roda como security_invoker.
 -- ============================================================
 
-create table public.respostas_quesitos (
+-- ------------------------------------------------------------
+--  1. Tabela
+-- ------------------------------------------------------------
+create table if not exists public.respostas_quesitos (
     id                  bigint generated always as identity primary key,
     created_at          timestamptz not null default now(),
 
@@ -22,11 +32,11 @@ create table public.respostas_quesitos (
     data_documento      date,                   -- data que sai no topo do documento
     arquivo             text,                   -- nome do .docx gerado
 
-    --  Semente da 2ª fase (sistema de gestão das respostas). Entra agora só
-    --  para não exigir migração depois; hoje o robô sempre grava 'concluido'.
+    --  Semente da 2ª fase (gestão das respostas). Hoje o robô grava sempre
+    --  'concluido'.
     status              text not null default 'concluido',
 
-    -- ----- beneficiário (sem dado nominal) -----
+    -- ----- beneficiário: sem dado nominal, e fora da view do painel -----
     idade_beneficiario  smallint,
     data_adesao         date,                   -- quesito a)
 
@@ -61,7 +71,7 @@ create table public.respostas_quesitos (
     l_texto             text,                   -- viabilidade administrativa
     m_resposta          text,
     m_justificativa     text,
-    n_percentuais       text,                   -- percentuais de coparticipação mantidos
+    n_percentuais       text,                   -- coparticipação mantida no documento
     resposta_o          text,
     justificativa_o     text,
     resposta_p          text,
@@ -95,53 +105,197 @@ create table public.respostas_quesitos (
 comment on table public.respostas_quesitos is
     'Respostas aos quesitos do INAS/DF geradas pelo robô (1 linha por conjunto de guias).';
 
--- Índices para os cruzamentos mais prováveis
-create index respostas_quesitos_created_at_idx on public.respostas_quesitos (created_at);
-create index respostas_quesitos_guias_idx      on public.respostas_quesitos (guias);
-create index respostas_quesitos_status_idx     on public.respostas_quesitos (status);
-create index respostas_quesitos_carencia_idx   on public.respostas_quesitos (carencia_pendente);
+-- ------------------------------------------------------------
+--  2. Colunas que o robô sabe descartar sozinho (COLUNAS_OPCIONAIS no
+--     robo_quesitos.py). Ficam aqui para a base antiga alcançar a nova
+--     versão sem recriar nada: enquanto não rodar, o robô registra sem
+--     elas e avisa no popup, em vez de perder o registro inteiro.
+-- ------------------------------------------------------------
+alter table public.respostas_quesitos add column if not exists status             text not null default 'concluido';
+alter table public.respostas_quesitos add column if not exists idade_beneficiario smallint;
+alter table public.respostas_quesitos add column if not exists assinatura_cargo   text;
+alter table public.respostas_quesitos add column if not exists n_percentuais      text;
 
--- ============================================================
---  RLS — mesma política da tabela 'pareceres': a chave anon fica
---  EMBUTIDA no .exe distribuído, então ela só pode INSERT e UPDATE.
---  Sem SELECT nem DELETE: uma chave vazada não lê nem apaga o histórico.
---  O robô faz INSERT e, no 23505 (guias já registradas), UPDATE —
---  upsert sem o ON CONFLICT do PostgREST, que exigiria policy de SELECT.
---  (A service_role key, usada pelo dashboard, ignora o RLS.)
--- ============================================================
+-- ------------------------------------------------------------
+--  3. Índices
+-- ------------------------------------------------------------
+create index if not exists respostas_quesitos_created_at_idx on public.respostas_quesitos (created_at);
+create index if not exists respostas_quesitos_guias_idx      on public.respostas_quesitos (guias);
+create index if not exists respostas_quesitos_status_idx     on public.respostas_quesitos (status);
+create index if not exists respostas_quesitos_carencia_idx   on public.respostas_quesitos (carencia_pendente);
+create index if not exists respostas_quesitos_data_doc_idx   on public.respostas_quesitos (data_documento);
+
+-- ------------------------------------------------------------
+--  4. RLS + policies
+--
+--  O robô faz INSERT e, no 23505 (guias já registradas), UPDATE — upsert na
+--  mão. Sem DELETE para a anon: uma chave vazada não apaga a base.
+--
+--  ⚠️ POR QUE EXISTE UMA POLICY DE SELECT AQUI (não remova achando que é
+--  descuido): no PostgreSQL, `UPDATE ... WHERE guias = '...'` precisa LER a
+--  linha para avaliar o filtro, e essa leitura passa pelas policies de SELECT.
+--  Sem SELECT, o PATCH do robô volta 204 tendo afetado ZERO linhas, em
+--  silêncio — o registro parece atualizado e não está. Isso foi observado na
+--  prática antes desta correção.
+--
+--  A privacidade não vem mais do RLS, e sim de PRIVILÉGIO DE COLUNA logo
+--  abaixo: a anon recebe SELECT apenas nas colunas que já são públicas pela
+--  view. idade_beneficiario e data_adesao continuam inalcançáveis pela chave
+--  pública, tanto na tabela quanto na view.
+-- ------------------------------------------------------------
 alter table public.respostas_quesitos enable row level security;
 
+drop policy if exists "anon insere respostas" on public.respostas_quesitos;
 create policy "anon insere respostas" on public.respostas_quesitos
     for insert to anon
     with check (true);
 
+drop policy if exists "anon atualiza respostas (upsert)" on public.respostas_quesitos;
 create policy "anon atualiza respostas (upsert)" on public.respostas_quesitos
     for update to anon
     using (true) with check (true);
 
--- ============================================================
---  CONSULTAS DE REFERÊNCIA
--- ============================================================
--- Volume de respostas emitidas no período:
---   select count(*) from respostas_quesitos
---    where created_at >= :inicio and created_at < :fim;
+drop policy if exists "anon localiza a linha do upsert" on public.respostas_quesitos;
+create policy "anon localiza a linha do upsert" on public.respostas_quesitos
+    for select to anon
+    using (true);
+
+--  Privilégio de coluna: a anon perde o SELECT amplo e recebe de volta só as
+--  colunas públicas. Um "select=idade_beneficiario" na tabela passa a ser
+--  negado pelo banco, e não por confiança na aplicação.
+--  (INSERT e UPDATE continuam valendo para TODAS as colunas — o robô precisa
+--  gravar a idade; ele só não pode lê-la de volta.)
+revoke select on public.respostas_quesitos from anon;
+grant select (
+    id, created_at, guias, data_documento, arquivo, status,
+    motivo_negativa,
+    carencia_pendente, carencia_lab, carencia_demais, carencia_parto,
+    carencia_urgencia, carencia_consultas, carencia_exames,
+    resposta_d, justificativa_d,
+    resposta_e, justificativa_e,
+    resposta_f, justificativa_f,
+    resposta_g, justificativa_g,
+    h_texto,
+    i_resposta, i_observacao,
+    j_opcao, j_texto,
+    k_opcao, k_texto,
+    l_texto,
+    m_resposta, m_justificativa,
+    n_percentuais,
+    resposta_o, justificativa_o,
+    resposta_p, justificativa_p,
+    resposta_q, justificativa_q,
+    resposta_r, justificativa_r,
+    resposta_s, justificativa_s,
+    t_texto,
+    qtd_itens, valor_total,
+    assinatura_nome, assinatura_cargo
+) on public.respostas_quesitos to anon;
+
+-- ------------------------------------------------------------
+--  5. View do painel
+--     O dashboard é 100% front-end e a chave anon fica visível no bundle,
+--     então ele NÃO lê a tabela: lê esta view, que deixa de fora
+--     idade_beneficiario e data_adesao. Assim "nunca mostrar dados do
+--     beneficiário" vira uma trava do banco, não uma promessa da tela.
 --
--- Quantas ainda estavam em carência:
+--     A view roda com SECURITY INVOKER (ver o alter logo abaixo): ela respeita
+--     o RLS e os privilégios de coluna de QUEM CHAMA, em vez de rodar como
+--     dono. A privacidade fica em duas camadas — a lista de colunas da view e
+--     o privilégio de coluna da seção 4.
+--
+--     ⚠️ DEPENDÊNCIA, não mexa sem entender: a view só devolve linhas porque a
+--     tabela tem a policy de SELECT para anon. Essa policy não está lá por
+--     acaso — o upsert do robô precisa dela (o `UPDATE ... WHERE guias` tem de
+--     enxergar a linha). Remover a policy quebra AS DUAS coisas de uma vez: o
+--     painel fica vazio E o registro volta a falhar em silêncio.
+--
+--     No Table Editor a view aparece como "Unrestricted": é assim para toda
+--     view, que não tem RLS próprio. Não é sinal de que falta proteção.
+-- ------------------------------------------------------------
+create or replace view public.vw_respostas_quesitos as
+select
+    id, created_at, guias, data_documento, arquivo, status,
+    motivo_negativa,
+    carencia_pendente, carencia_lab, carencia_demais, carencia_parto,
+    carencia_urgencia, carencia_consultas, carencia_exames,
+    resposta_d, justificativa_d,
+    resposta_e, justificativa_e,
+    resposta_f, justificativa_f,
+    resposta_g, justificativa_g,
+    h_texto,
+    i_resposta, i_observacao,
+    j_opcao, j_texto,
+    k_opcao, k_texto,
+    l_texto,
+    m_resposta, m_justificativa,
+    n_percentuais,
+    resposta_o, justificativa_o,
+    resposta_p, justificativa_p,
+    resposta_q, justificativa_q,
+    resposta_r, justificativa_r,
+    resposta_s, justificativa_s,
+    t_texto,
+    qtd_itens, valor_total,
+    assinatura_nome, assinatura_cargo
+from public.respostas_quesitos;
+
+comment on view public.vw_respostas_quesitos is
+    'Leitura pública do painel: tudo da tabela EXCETO idade_beneficiario e data_adesao.';
+
+--  Sem isto a view seria SECURITY DEFINER (o padrão) e furaria o RLS da tabela
+--  — era o desenho antigo, de quando a tabela ainda não tinha policy de SELECT.
+alter view public.vw_respostas_quesitos set (security_invoker = on);
+
+grant select on public.vw_respostas_quesitos to anon;
+
+-- ============================================================
+--  CONFERÊNCIA — rode depois e compare com o esperado
+-- ============================================================
+-- 1) A view devolve linhas e não tem coluna de beneficiário:
+--    select * from public.vw_respostas_quesitos limit 1;
+--
+-- 2) As policies (esperado: 3 linhas — insert, update e select):
+--    select policyname, cmd from pg_policies
+--     where tablename = 'respostas_quesitos';
+--
+-- 3) O que a anon pode ler coluna a coluna (esperado: a lista pública, SEM
+--    idade_beneficiario e data_adesao):
+--    select column_name from information_schema.column_privileges
+--     where table_name = 'respostas_quesitos' and grantee = 'anon'
+--       and privilege_type = 'SELECT' order by column_name;
+--
+-- 4) Pelo REST, com a chave anon (no SQL Editor você é postgres, então lá
+--    tudo funciona e o teste não valeria):
+--      curl "$URL/rest/v1/vw_respostas_quesitos?select=id" -H "apikey: $ANON"
+--        -> a lista
+--      curl "$URL/rest/v1/respostas_quesitos?select=idade_beneficiario" -H "apikey: $ANON"
+--        -> 403 permission denied for column
+--      curl -X PATCH "$URL/rest/v1/respostas_quesitos?guias=eq.<uma_guia>" ...
+--        -> tem de afetar 1 linha (era isto que voltava 204 com zero linhas)
+-- ============================================================
+
+-- ============================================================
+--  CONSULTAS DE REFERÊNCIA (as mesmas que o painel calcula)
+-- ============================================================
+-- Volume e valores do período:
+--   select count(*), sum(valor_total), avg(valor_total), sum(qtd_itens)
+--     from vw_respostas_quesitos
+--    where data_documento >= :inicio and data_documento < :fim;
+--
+-- Enquadramento (quesitos d, e, f, g):
+--   select resposta_e, resposta_f, count(*)
+--     from vw_respostas_quesitos group by resposta_e, resposta_f;
+--
+-- Carência pendente:
 --   select carencia_pendente, count(*)
---     from respostas_quesitos group by carencia_pendente;
+--     from vw_respostas_quesitos group by carencia_pendente;
 --
--- Natureza do atendimento (urgência x emergência x eletiva):
---   select i_resposta, count(*) from respostas_quesitos group by i_resposta;
---
--- Valor total envolvido no período:
---   select sum(valor_total), avg(valor_total), sum(qtd_itens)
---     from respostas_quesitos where created_at >= :inicio;
---
--- Enquadramento no rol (quesitos e/f) x viabilidade administrativa:
---   select resposta_e, resposta_f, l_texto, count(*)
---     from respostas_quesitos group by resposta_e, resposta_f, l_texto;
+-- Natureza do atendimento e viabilidade administrativa:
+--   select i_resposta, l_texto, count(*)
+--     from vw_respostas_quesitos group by i_resposta, l_texto;
 --
 -- 2ª fase (gestão): fila de pendentes
---   select guias, created_at from respostas_quesitos
+--   select guias, created_at from vw_respostas_quesitos
 --    where status = 'pendente' order by created_at;
 -- ============================================================
