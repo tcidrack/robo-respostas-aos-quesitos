@@ -238,7 +238,13 @@ grant select (
 --     No Table Editor a view aparece como "Unrestricted": é assim para toda
 --     view, que não tem RLS próprio. Não é sinal de que falta proteção.
 -- ------------------------------------------------------------
-create or replace view public.vw_respostas_quesitos as
+--  DROP + CREATE, e nao "create or replace": o replace so aceita coluna nova
+--  no FIM da lista. Como numero_processo entrou no meio (logo apos guias), o
+--  replace recusa com "cannot change name of view column" -- e, como o SQL
+--  Editor roda o script em transacao, o erro derruba o restante junto. Ao
+--  acrescentar coluna no meio da lista de novo, mantenha este drop.
+drop view if exists public.vw_respostas_quesitos;
+create view public.vw_respostas_quesitos as
 select
     id, created_at, guias, numero_processo, data_documento, arquivo, status,
     motivo_negativa,
