@@ -29,6 +29,10 @@ create table if not exists public.respostas_quesitos (
     --  vírgula ("10814349,11672188"). A normalização é o que impede a mesma
     --  dupla em ordem diferente de criar duas linhas.
     guias               text not null,
+    --  String vazia quando nao informado, NUNCA null: a chave e composta com
+    --  as guias, e no PostgreSQL cada null conta como distinto -- com null, os
+    --  casos sem processo voltariam a duplicar a cada geracao.
+    numero_processo     text not null default '',
     data_documento      date,                   -- data que sai no topo do documento
     arquivo             text,                   -- nome do .docx gerado
 
@@ -69,6 +73,7 @@ create table if not exists public.respostas_quesitos (
     k_opcao             text,                   -- sim | não (Rol da ANS)
     k_texto             text,
     l_texto             text,                   -- viabilidade administrativa
+    l_justificativa     text,
     m_resposta          text,
     m_justificativa     text,
     n_percentuais       text,                   -- coparticipação mantida no documento
@@ -92,8 +97,8 @@ create table if not exists public.respostas_quesitos (
     assinatura_nome     text,
     assinatura_cargo    text,
 
-    -- upsert do robô: regerar as mesmas guias atualiza a linha
-    constraint respostas_quesitos_guias_key unique (guias),
+    -- upsert do robô: regerar o mesmo processo + guias atualiza a linha
+    constraint respostas_quesitos_chave_key unique (numero_processo, guias),
 
     -- ----- travas de integridade -----
     constraint respostas_quesitos_status_ck check (
@@ -115,6 +120,25 @@ alter table public.respostas_quesitos add column if not exists status           
 alter table public.respostas_quesitos add column if not exists idade_beneficiario smallint;
 alter table public.respostas_quesitos add column if not exists assinatura_cargo   text;
 alter table public.respostas_quesitos add column if not exists n_percentuais      text;
+alter table public.respostas_quesitos add column if not exists l_justificativa    text;
+alter table public.respostas_quesitos add column if not exists numero_processo    text not null default '';
+
+-- ------------------------------------------------------------
+--  2b. Chave do upsert: de (guias) para (numero_processo, guias).
+--      O mesmo conjunto de guias pode aparecer em processos diferentes, e a
+--      fase 2 (gestao) enxerga o caso pelo processo. As linhas ja gravadas
+--      ficam com processo = '' e continuam unicas pelas guias.
+-- ------------------------------------------------------------
+alter table public.respostas_quesitos drop constraint if exists respostas_quesitos_guias_key;
+do $$
+begin
+    if not exists (select 1 from pg_constraint
+                    where conrelid = 'public.respostas_quesitos'::regclass
+                      and conname = 'respostas_quesitos_chave_key') then
+        alter table public.respostas_quesitos
+            add constraint respostas_quesitos_chave_key unique (numero_processo, guias);
+    end if;
+end $$;
 
 -- ------------------------------------------------------------
 --  3. Índices
@@ -124,6 +148,7 @@ create index if not exists respostas_quesitos_guias_idx      on public.respostas
 create index if not exists respostas_quesitos_status_idx     on public.respostas_quesitos (status);
 create index if not exists respostas_quesitos_carencia_idx   on public.respostas_quesitos (carencia_pendente);
 create index if not exists respostas_quesitos_data_doc_idx   on public.respostas_quesitos (data_documento);
+create index if not exists respostas_quesitos_processo_idx   on public.respostas_quesitos (numero_processo);
 
 -- ------------------------------------------------------------
 --  4. RLS + policies
@@ -167,7 +192,7 @@ create policy "anon localiza a linha do upsert" on public.respostas_quesitos
 --  gravar a idade; ele só não pode lê-la de volta.)
 revoke select on public.respostas_quesitos from anon;
 grant select (
-    id, created_at, guias, data_documento, arquivo, status,
+    id, created_at, guias, numero_processo, data_documento, arquivo, status,
     motivo_negativa,
     carencia_pendente, carencia_lab, carencia_demais, carencia_parto,
     carencia_urgencia, carencia_consultas, carencia_exames,
@@ -179,7 +204,7 @@ grant select (
     i_resposta, i_observacao,
     j_opcao, j_texto,
     k_opcao, k_texto,
-    l_texto,
+    l_texto, l_justificativa,
     m_resposta, m_justificativa,
     n_percentuais,
     resposta_o, justificativa_o,
@@ -215,7 +240,7 @@ grant select (
 -- ------------------------------------------------------------
 create or replace view public.vw_respostas_quesitos as
 select
-    id, created_at, guias, data_documento, arquivo, status,
+    id, created_at, guias, numero_processo, data_documento, arquivo, status,
     motivo_negativa,
     carencia_pendente, carencia_lab, carencia_demais, carencia_parto,
     carencia_urgencia, carencia_consultas, carencia_exames,
@@ -227,7 +252,7 @@ select
     i_resposta, i_observacao,
     j_opcao, j_texto,
     k_opcao, k_texto,
-    l_texto,
+    l_texto, l_justificativa,
     m_resposta, m_justificativa,
     n_percentuais,
     resposta_o, justificativa_o,

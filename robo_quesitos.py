@@ -67,7 +67,7 @@ except Exception:
 # [1] INFRA
 # ====================================================================
 
-NOME_MODELO = "Resposta aos quesitos -  [nome do autor].docx"
+NOME_MODELO = "Resposta aos quesitos -  [nome do autor] - [numero do processo].docx"
 VAR_APP_DIR = "ROBO_QUESITOS_APP_DIR"
 
 
@@ -113,8 +113,12 @@ def localizar_modelo(pasta=None):
     return None
 
 
-def _sanitizar_nome(texto):
-    return re.sub(r'[\\/:*?"<>|]+', "-", (texto or "").strip()) or "sem nome"
+def _sanitizar_nome(texto, padrao="sem nome"):
+    """Tira do texto os caracteres proibidos em nome de arquivo.
+
+    `padrao` e o que sai quando nao sobra nada -- para o numero do
+    processo, que e opcional, o certo e vazio, nao a palavra "sem nome"."""
+    return re.sub(r'[\\/:*?"<>|]+', "-", (texto or "").strip()) or padrao
 
 
 def formatar_valor(valor):
@@ -1033,71 +1037,72 @@ MARCADORES = [
     "[data atual]",                                                        # 01
     "{nome do beneficiário}",                                              # 02
     "{número da carteirinha do beneficiário}",                             # 03
-    "{data da adesão}",                                                    # 04
+    "{número do processo}",                                            # 04
+    "{data da adesão}",                                                    # 05
     ("{Informar o motivo da negativa do pedido. (eco com opção de escrever "
-     "manual)}"),                                                          # 05
+     "manual)}"),                                                          # 06
     ("{Não, o beneficiário cumpriu a carência. (check para o usuário escolher "
-     "entre o Não ou o Sim)}"),                                            # 06
+     "entre o Não ou o Sim)}"),                                            # 07
     ("{Sim, o beneficiário ainda se encontra com carência pendente. (se for "
      "marcado Sim, trazemos do eco as carências e adicionamos logo abaixo "
-     "nessa lista.)}"),                                                    # 07
-    CARENCIA_MOLDE,                                                        # 08
+     "nessa lista.)}"),                                                    # 08
     CARENCIA_MOLDE,                                                        # 09
     CARENCIA_MOLDE,                                                        # 10
     CARENCIA_MOLDE,                                                        # 11
     CARENCIA_MOLDE,                                                        # 12
     CARENCIA_MOLDE,                                                        # 13
-    "[Sim/Não]",                                                           # 14
+    CARENCIA_MOLDE,                                                        # 14
+    "[Sim/Não]",                                                           # 15
     ("[Informar, se aplicável, a justificativa e a data de conclusão da "
-     "carência. (check de Sim/Não e campo de para colocar justificativa]"),  # 15
-    "[Sim/Não/Parcialmente]",                                              # 16
-    JUST_PARCIAL,                                                          # 17
-    "[Sim/Não/Parcialmente]",                                              # 18
-    JUST_PARCIAL,                                                          # 19
-    "[Sim/Não]",                                                           # 20
-    JUST_SIM_NAO,                                                          # 21
+     "carência. (check de Sim/Não e campo de para colocar justificativa]"),  # 16
+    "[Sim/Não/Parcialmente]",                                              # 17
+    JUST_PARCIAL,                                                          # 18
+    "[Sim/Não/Parcialmente]",                                              # 19
+    JUST_PARCIAL,                                                          # 20
+    "[Sim/Não]",                                                           # 21
+    JUST_SIM_NAO,                                                          # 22
     ("[Informar o tratamento/procedimento adequado e, se aplicável, a "
      "possibilidade de avaliação pela coordenação médica específica. (campo "
-     "para informar)]"),                                                   # 22
-    "[Urgência/Emergência/Eletiva]",                                       # 23
+     "para informar)]"),                                                   # 23
+    "[Urgência/Emergência/Eletiva]",                                       # 24
     ("[observação (check de Urgência/Emergência/Eletiva e campo de para "
-     "colocar observação.)]"),                                             # 24
+     "colocar observação.)]"),                                             # 25
     ("[Informar, se aplicável, qual(is) tratamento(s)/procedimento(s) "
-     "alternativo(s).]"),                                                  # 25
+     "alternativo(s).]"),                                                  # 26
     ("[Informar o(s) tratamento(s)/procedimento(s) alternativo(s) previsto(s) "
-     "no Rol da ANS, se houver.]"),                                        # 26
+     "no Rol da ANS, se houver.]"),                                        # 27
     ("[Informar a viabilidade administrativa: autorizado, não autorizado, "
-     "parcialmente autorizado ou outra situação aplicável.]"),             # 27
+     "parcialmente autorizado ou outra situação aplicável.]"),             # 28
     ("[Sim/Não. Informar a justificativa, se aplicável. (check de Sim/Não e "
-     "campo de para colocar justificativa.)]"),                            # 28
+     "campo de para colocar justificativa.)]"),                            # 29
     ("[selecionar um ou mais itens (marca no check os que quer manter da lista "
-     "e ao gerar o arquivo modificado traz apenas esses marcados)]"),      # 29
-    "[Sim/Não]",                                                           # 30
-    JUST_SIM_NAO,                                                          # 31
-    "[Sim/Não/Não se aplica]",                                             # 32
-    JUST_SIM_NAO,                                                          # 33
-    "[Sim/Não/Não se aplica]",                                             # 34
-    JUST_NAO_APLICA,                                                       # 35
-    "[Sim/Não/Não se aplica]",                                             # 36
+     "e ao gerar o arquivo modificado traz apenas esses marcados)]"),      # 30
+    "[Sim/Não]",                                                           # 31
+    JUST_SIM_NAO,                                                          # 32
+    "[Sim/Não/Não se aplica]",                                             # 33
+    JUST_SIM_NAO,                                                          # 34
+    "[Sim/Não/Não se aplica]",                                             # 35
+    JUST_NAO_APLICA,                                                       # 36
+    "[Sim/Não/Não se aplica]",                                             # 37
     ("[Informar a justificativa e, se disponível, a pontuação obtida. (check "
      "de Sim/Não/Não se aplica e campo de para colocar justificativa e "
-     "pontuação obtida.)]"),                                               # 37
-    "[Sim/Não/Não se aplica]",                                             # 38
-    JUST_NAO_APLICA,                                                       # 39
-    "[Informar se o tratamento possui valor mensal, contínuo ou único.]",  # 40
+     "pontuação obtida.)]"),                                               # 38
+    "[Sim/Não/Não se aplica]",                                             # 39
+    JUST_NAO_APLICA,                                                       # 40
+    "[Informar se o tratamento possui valor mensal, contínuo ou único.]",  # 41
     ("{buscar itens das guias. (traremos todos os itens da guia e colocaremos "
-     "abaixo listados}"),                                                  # 41
-    "{Código do material}",                                                # 42
-    "{Descrição do material}",                                             # 43
-    "{valor unitário}",                                                    # 44
-    "{quantidade autorizada}",                                             # 45
-    "{Código do material}",                                                # 46
-    "{Descrição do material}",                                             # 47
-    "{valor unitário}",                                                    # 48
-    "{quantidade autorizada}",                                             # 49
-    "{valor total. (soma dos valores dos itens)}",                         # 50
-    "[nome do assistente administrativo]",                                 # 51
-    "[cargo]",                                                             # 52
+     "abaixo listados}"),                                                  # 42
+    "{Código do material}",                                                # 43
+    "{Descrição do material}",                                             # 44
+    "{valor unitário}",                                                    # 45
+    "{quantidade autorizada}",                                             # 46
+    "{Código do material}",                                                # 47
+    "{Descrição do material}",                                             # 48
+    "{valor unitário}",                                                    # 49
+    "{quantidade autorizada}",                                             # 50
+    "{valor total. (soma dos valores dos itens)}",                         # 51
+    "[nome do assistente administrativo]",                                 # 52
+    "[cargo]",                                                             # 53
 ]
 
 # Quesitos j) e k): caixas em texto puro, sem marcador. Texto exato do
@@ -1247,7 +1252,7 @@ def preencher_bloco_itens(tree, itens):
     p_total = localizar_paragrafo(tree, "{valor total.")
     if p_total is not None:
         substituir_em_paragrafo(
-            p_total, {MARCADORES[49]: formatar_valor(total)})
+            p_total, {MARCADORES[50]: formatar_valor(total)})
     return total
 
 
@@ -1415,12 +1420,13 @@ def montar_valores(dados, carencias_visiveis=None):
         (g("assinatura_data", ""), False),                        # 01 topo
         (g("nome_beneficiario", ""), False),                      # 02
         (g("carteirinha", ""), False),                            # 03
-        (g("data_adesao", ""), False),                            # 04
-        (g("motivo_negativa", ""), False),                        # 05
-        (FRASE_CARENCIA_NAO if pendente is False else "", False),  # 06
-        (FRASE_CARENCIA_SIM if pendente else "", False),          # 07
+        (g("numero_processo", ""), False),                        # 04
+        (g("data_adesao", ""), False),                            # 05
+        (g("motivo_negativa", ""), False),                        # 06
+        (FRASE_CARENCIA_NAO if pendente is False else "", False),  # 07
+        (FRASE_CARENCIA_SIM if pendente else "", False),          # 08
     ]
-    for chave in carencias_visiveis:                              # 08-13
+    for chave in carencias_visiveis:                              # 09-14
         valores.append((g("carencia_%s" % chave, ""), False))
 
     def par(letra):
@@ -1429,27 +1435,29 @@ def montar_valores(dados, carencias_visiveis=None):
         return [(g("%s_resp" % letra, ""), False),
                 (g("%s_just" % letra, ""), True)]
 
-    valores += par("d")                                           # 14-15
-    valores += par("e")                                           # 16-17
-    valores += par("f")                                           # 18-19
-    valores += par("g")                                           # 20-21
-    valores.append((g("h_texto", ""), False))                     # 22
-    valores.append((g("i_resp", ""), False))                      # 23
-    valores.append((g("i_obs", ""), True))                        # 24
-    valores.append((g("j_texto", ""), False))                     # 25
-    valores.append((g("k_texto", ""), False))                     # 26
-    valores.append((g("l_texto", ""), False))                     # 27
+    valores += par("d")                                           # 15-16
+    valores += par("e")                                           # 17-18
+    valores += par("f")                                           # 19-20
+    valores += par("g")                                           # 21-22
+    valores.append((g("h_texto", ""), False))                     # 23
+    valores.append((g("i_resp", ""), False))                      # 24
+    valores.append((g("i_obs", ""), True))                        # 25
+    valores.append((g("j_texto", ""), False))                     # 26
+    valores.append((g("k_texto", ""), False))                     # 27
     valores.append((_resposta_com_justificativa(                  # 28
+        g("l_resp", ""), g("l_just", "")), False))
+    valores.append((_resposta_com_justificativa(                  # 29
         g("m_resp", ""), g("m_just", "")), False))
-    valores.append(("", False))                                   # 29 instrucao
-    valores += par("o")                                           # 30-31
-    valores += par("p")                                           # 32-33
-    valores += par("q")                                           # 34-35
-    valores += par("r")                                           # 36-37
-    valores += par("s")                                           # 38-39
-    valores.append((g("t_texto", ""), False))                     # 40
-    valores.append((g("assinatura_nome", ""), False))             # 51
-    valores.append((g("assinatura_cargo", ""), False))            # 52
+    valores.append(("", False))                                   # 30 instrucao
+    valores += par("o")                                           # 31-32
+    valores += par("p")                                           # 33-34
+    valores += par("q")                                           # 35-36
+    valores += par("r")                                           # 37-38
+    valores += par("s")                                           # 39-40
+    # 41 (valor mensal/continuo/unico) nao entra: o paragrafo dele e removido
+    # em gerar_documento(), como a linha de instrucao do bloco de itens.
+    valores.append((g("assinatura_nome", ""), False))             # 52
+    valores.append((g("assinatura_cargo", ""), False))            # 53
     return valores
 
 
@@ -1466,9 +1474,14 @@ def gerar_documento(dados, caminho_modelo=None, pasta_saida=None):
     itens = [normalizar_item(i) for i in (dados.get("itens") or [])]
 
     # Ordem obrigatoria: as operacoes estruturais primeiro. O bloco do quesito
-    # t) consome os marcadores 41-50, e o quesito c) pode apagar linhas -- a
+    # t) consome os marcadores 42-51, e o quesito c) pode apagar linhas -- a
     # passada posicional so funciona sobre o que sobrou.
     preencher_bloco_itens(tree, itens)
+    # O quesito t) so lista os itens: a linha "Informar se o tratamento possui
+    # valor mensal..." sai do documento, como a linha de instrucao do bloco.
+    instrucao_t = localizar_paragrafo(tree, "[Informar se o tratamento possui")
+    if instrucao_t is not None:
+        remover_paragrafo(instrucao_t)
     carencias_visiveis = aplicar_carencias(tree, dados)
     aplicar_coparticipacao(tree, dados.get("n_selecionados"))
     # Antes de separar: a separacao copia o paragrafo, e uma quebra que ficasse
@@ -1484,6 +1497,15 @@ def gerar_documento(dados, caminho_modelo=None, pasta_saida=None):
 
     valores = montar_valores(dados, carencias_visiveis)
     substituir_posicional(tree, valores)
+
+    # Processo e opcional: sem numero, a linha inteira sai, em vez de deixar
+    # "N° do Processo:" pendurado no cabecalho. Depois da substituicao, senao o
+    # marcador ficaria sem par na passada posicional.
+    if not (dados.get("numero_processo") or "").strip():
+        linha_processo = localizar_paragrafo(tree, "do Processo:")
+        if linha_processo is not None:
+            remover_paragrafo(linha_processo)
+
     normalizar_espacamento(tree)
 
     restantes = extrair_marcadores(tree)
@@ -1492,8 +1514,11 @@ def gerar_documento(dados, caminho_modelo=None, pasta_saida=None):
                       % (len(restantes), ", ".join(restantes[:3])))
 
     nome = _sanitizar_nome(dados.get("nome_beneficiario") or "sem nome")
-    caminho = caminho_saida_livre(pasta_saida or CAMINHO_RAIZ,
-                                  "Resposta aos quesitos - %s" % nome)
+    processo = _sanitizar_nome(dados.get("numero_processo"), padrao="")
+    base = "Resposta aos quesitos - %s" % nome
+    if processo:
+        base += " - %s" % processo
+    caminho = caminho_saida_livre(pasta_saida or CAMINHO_RAIZ, base)
     gravar_documento(caminho, ordem, partes, tree)
     return caminho, avisos
 
@@ -1591,7 +1616,7 @@ def _e_violacao_unicidade(e):
 # Editor. Sem este fallback, o robo publicado antes do ALTER TABLE perderia o
 # registro INTEIRO, nao so a coluna nova.
 COLUNAS_OPCIONAIS = ("status", "idade_beneficiario", "assinatura_cargo",
-                     "n_percentuais")
+                     "n_percentuais", "numero_processo", "l_justificativa")
 
 
 def _coluna_ausente(e):
@@ -1642,6 +1667,10 @@ def montar_registro(dados, arquivo, itens):
 
     registro = {
         "guias": normalizar_guias(g("guias", "")),
+        # String vazia, nunca None: a chave e (numero_processo, guias) e no
+        # PostgreSQL cada NULL conta como distinto -- com None, os casos sem
+        # processo voltariam a duplicar a cada geracao.
+        "numero_processo": (g("numero_processo", "") or "").strip(),
         "data_documento": _data_para_iso(g("assinatura_data", "")),
         "arquivo": os.path.basename(arquivo or ""),
         "status": "concluido",
@@ -1656,11 +1685,11 @@ def montar_registro(dados, arquivo, itens):
         "j_texto": g("j_texto", "") or None,
         "k_opcao": g("k_opcao", "") or None,
         "k_texto": g("k_texto", "") or None,
-        "l_texto": g("l_texto", "") or None,
+        "l_texto": g("l_resp", "") or None,
+        "l_justificativa": g("l_just", "") or None,
         "m_resposta": g("m_resp", "") or None,
         "m_justificativa": g("m_just", "") or None,
         "n_percentuais": " | ".join(percentuais) or None,
-        "t_texto": g("t_texto", "") or None,
         "qtd_itens": len(itens),
         "valor_total": round(total, 2),
         "assinatura_nome": g("assinatura_nome", "") or None,
@@ -1692,6 +1721,7 @@ def registrar_resposta(dados, arquivo, itens):
                        "identificado pelas guias, e nenhuma foi informada na "
                        "busca.")
 
+    processo = registro["numero_processo"]
     tbl = client.table(TABELA_RESPOSTAS)
     removidas = []
     # returning=minimal: o robo nao le a tabela (a anon nao tem SELECT).
@@ -1706,7 +1736,8 @@ def registrar_resposta(dados, arquivo, itens):
                            "foi gerado normalmente." % e)
 
     try:
-        atualizacao = {k: v for k, v in registro.items() if k != "guias"}
+        atualizacao = {k: v for k, v in registro.items()
+                       if k not in ("guias", "numero_processo")}
         atualizacao["created_at"] = datetime.now().astimezone().isoformat()
         # count=exact porque um UPDATE que nao casa linha nenhuma volta 204,
         # sem erro: sem contar, o robo diria "registrado" tendo gravado nada.
@@ -1715,7 +1746,7 @@ def registrar_resposta(dados, arquivo, itens):
         resposta = _executar_tolerante(
             lambda d: tbl.update(d, count=CountMethod.exact,
                                  returning=ReturnMethod.minimal).eq(
-                "guias", guias).execute(),
+                "guias", guias).eq("numero_processo", processo).execute(),
             atualizacao, removidas)
         if getattr(resposta, "count", None) == 0:
             return False, ("O banco não atualizou o registro das guias %s "
@@ -1865,7 +1896,7 @@ def iniciar_interface():
     root.minsize(620, 460)
 
     # vars = StringVar por chave; textos = widgets Text por chave
-    estado = {"vars": {}, "textos": {}, "itens": [], "linhas_itens": [],
+    estado = {"vars": {}, "textos": {}, "linhas_itens": [],
               "idade": None, "buscando": False}
 
     # --- Rodape: empacotado ANTES da area rolavel e ancorado embaixo, para
@@ -2009,6 +2040,7 @@ def iniciar_interface():
     # Secao 1 -- beneficiario
     # ----------------------------------------------------------------
     benef = secao("Beneficiário")
+    entrada(benef, "numero_processo", "Nº do Processo")
     entrada(benef, "nome_beneficiario", "Nome do beneficiário")
     entrada(benef, "carteirinha", "Nº da carteirinha")
     entrada(benef, "data_adesao", "a) Data de adesão ao plano",
@@ -2033,7 +2065,12 @@ def iniciar_interface():
                         "que ela apareça.",
              anchor="w", justify="left", wraplength=620,
              fg="#666666").pack(fill="x", pady=(6, 0))
+    # "lab" continua em CARENCIAS (a posicao dos marcadores depende disso), mas
+    # sai do popup: o ECO nao informa essa carencia e, sem valor, a linha e
+    # apagada do documento por aplicar_carencias().
     for chave, rotulo in CARENCIAS:
+        if chave == "lab":
+            continue
         entrada(lf_c, "carencia_%s" % chave, rotulo)
 
     for letra, pergunta, opcoes, rotulo in QUESITOS_PADRAO:
@@ -2068,10 +2105,8 @@ def iniciar_interface():
     lf_l = secao("Quesito l)")
     enunciado(lf_l, "Qual a viabilidade administrativa para o atendimento da "
                     "decisão judicial?")
-    var_l = tk.StringVar()
-    ttk.Combobox(lf_l, textvariable=var_l, values=VIABILIDADES,
-                 width=32).pack(anchor="w", pady=(2, 2))
-    estado["vars"]["l_texto"] = var_l
+    escolha(lf_l, "l_resp", VIABILIDADES)
+    area_texto(lf_l, "l_just", "Justificativa")
 
     bloco_quesito(*QUESITOS_FINAIS[0])  # m)
 
@@ -2095,10 +2130,8 @@ def iniciar_interface():
     lf_t = secao("Quesito t)")
     enunciado(lf_t, "Qual o valor mensal (contínuo) ou único do "
                     "tratamento/procedimento requerido?")
-    area_texto(lf_t, "t_texto", "Valor mensal, contínuo ou único")
-    tk.Label(lf_t, text="Itens da guia (vêm do ECO; valor e quantidade são "
-                        "editáveis)", anchor="w",
-             font=FONTE_ROTULO).pack(fill="x", pady=(4, 0))
+    tk.Label(lf_t, text="Itens (vêm do ECO; dá para editar, incluir e remover)",
+             anchor="w", font=FONTE_ROTULO).pack(fill="x", pady=(4, 0))
 
     # Tabela dos itens: altura fixa com rolagem propria, porque uma guia pode
     # trazer dezenas de linhas.
@@ -2156,45 +2189,76 @@ def iniciar_interface():
                     for linha in estado["linhas_itens"])
         label_total.config(text="VALOR TOTAL: R$ %s" % formatar_valor(total))
 
+    def nova_linha(item=None):
+        """Acrescenta uma linha a tabela. Sem item, vem em branco -- e o
+        'adicionar manualmente', para o que nao veio do ECO."""
+        norm = normalizar_item(item or {})
+        linha = {
+            "codigo": tk.StringVar(value=norm["codigo"]),
+            "descricao": tk.StringVar(value=norm["descricao"]),
+            "valor": tk.StringVar(value=formatar_valor(norm["valor_unitario"])
+                                  if item else ""),
+            "qtd": tk.StringVar(value=str(norm["quantidade"]) if item else ""),
+        }
+        for chave in ("valor", "qtd"):
+            linha[chave].trace_add("write", lambda *_a: recalcular_total())
+        estado["linhas_itens"].append(linha)
+        return linha
+
+    def carregar_itens_do_eco(itens):
+        """Troca a tabela pelos itens da busca. O que o usuario tiver incluido
+        ou editado a mao se perde -- e o comportamento esperado, ja que a busca
+        e o inicio de um novo caso."""
+        estado["linhas_itens"] = []
+        for item in itens or []:
+            nova_linha(item)
+        mostrar_itens()
+
+    def remover_linha(linha):
+        estado["linhas_itens"].remove(linha)
+        mostrar_itens()
+
     def mostrar_itens():
-        """Redesenha a tabela do quesito t) a partir de estado["itens"]."""
+        """Redesenha a tabela do quesito t) a partir de estado["linhas_itens"],
+        que e a fonte de verdade -- nao mais o que veio cru do ECO."""
         for filho in grade_itens.winfo_children():
             filho.destroy()
-        estado["linhas_itens"] = []
-
-        if not estado["itens"]:
-            tk.Label(grade_itens, text="(nenhum item — busque a guia no ECO)",
-                     anchor="w", fg="#666666").pack(fill="x")
-            recalcular_total()
-            return
 
         grade_itens.columnconfigure(1, weight=1)
         for coluna, titulo in ((0, "Código"), (1, "Descrição"),
-                               (2, "Valor unit."), (3, "Qtd.")):
+                               (2, "Valor unit."), (3, "Qtd."), (4, "")):
             tk.Label(grade_itens, text=titulo, font=FONTE_ROTULO,
                      anchor="w").grid(row=0, column=coluna, sticky="w", padx=2)
 
-        for i, item in enumerate(estado["itens"], start=1):
-            norm = normalizar_item(item)
-            var_valor = tk.StringVar(value=formatar_valor(norm["valor_unitario"]))
-            var_qtd = tk.StringVar(value=str(norm["quantidade"]))
-            for var in (var_valor, var_qtd):
-                var.trace_add("write", lambda *_a: recalcular_total())
+        if not estado["linhas_itens"]:
+            tk.Label(grade_itens, text="(nenhum item — busque no ECO ou "
+                                       "adicione manualmente)",
+                     anchor="w", fg="#666666").grid(row=1, column=0, columnspan=5,
+                                                    sticky="w", pady=4)
 
-            tk.Label(grade_itens, text=norm["codigo"], anchor="w").grid(
-                row=i, column=0, sticky="w", padx=2)
-            tk.Label(grade_itens, text=norm["descricao"], anchor="w",
-                     justify="left").grid(row=i, column=1, sticky="we", padx=2)
-            tk.Entry(grade_itens, textvariable=var_valor, width=12,
+        for i, linha in enumerate(estado["linhas_itens"], start=1):
+            tk.Entry(grade_itens, textvariable=linha["codigo"], width=12).grid(
+                row=i, column=0, padx=2, pady=1)
+            tk.Entry(grade_itens, textvariable=linha["descricao"]).grid(
+                row=i, column=1, sticky="we", padx=2, pady=1)
+            tk.Entry(grade_itens, textvariable=linha["valor"], width=12,
                      justify="right").grid(row=i, column=2, padx=2, pady=1)
-            tk.Entry(grade_itens, textvariable=var_qtd, width=6,
+            tk.Entry(grade_itens, textvariable=linha["qtd"], width=6,
                      justify="right").grid(row=i, column=3, padx=2, pady=1)
-
-            estado["linhas_itens"].append({
-                "codigo": norm["codigo"], "descricao": norm["descricao"],
-                "valor": var_valor, "qtd": var_qtd,
-            })
+            tk.Button(grade_itens, text="×", width=2, relief="flat", fg="#a00000",
+                      command=lambda l=linha: remover_linha(l)).grid(
+                row=i, column=4, padx=2)
         recalcular_total()
+
+    def adicionar_item():
+        nova_linha()
+        mostrar_itens()
+
+    # before=label_total: o botao e empacotado depois no codigo, mas deve
+    # aparecer logo abaixo da tabela, acima do total.
+    tk.Button(lf_t, text="+ Adicionar item", relief="flat",
+              command=adicionar_item).pack(anchor="w", pady=(2, 0),
+                                           before=label_total)
 
     mostrar_itens()
 
@@ -2214,8 +2278,8 @@ def iniciar_interface():
         dados["idade_beneficiario"] = estado["idade"]
         # Os itens saem da tabela, ja com valor e quantidade como o usuario
         # deixou -- e nao mais como vieram crus do ECO.
-        dados["itens"] = [{"codigo": linha["codigo"],
-                           "descricao": linha["descricao"],
+        dados["itens"] = [{"codigo": linha["codigo"].get().strip(),
+                           "descricao": linha["descricao"].get().strip(),
                            "valor_unitario": parse_numero(linha["valor"].get()),
                            "quantidade": parse_numero(linha["qtd"].get())}
                           for linha in estado["linhas_itens"]]
@@ -2285,8 +2349,7 @@ def iniciar_interface():
                 else "Não, cumpriu a carência")
         if resultado.get("idade") is not None:
             estado["idade"] = resultado["idade"]
-        estado["itens"] = resultado.get("itens") or []
-        mostrar_itens()
+        carregar_itens_do_eco(resultado.get("itens"))
         label_busca.config(
             text="\n".join(avisos) if avisos else "Dados carregados do ECO.",
             fg="#a06000" if avisos else "#006000")
