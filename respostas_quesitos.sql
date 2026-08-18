@@ -9,12 +9,14 @@
 --    - o ROBÔ escreve com a chave anon -> policies de INSERT e UPDATE, mais a
 --      de SELECT, sem a qual o `UPDATE ... WHERE guias` não enxerga a linha e
 --      o upsert falha em silêncio (ver seção 4);
---    - o PAINEL lê com a mesma chave anon, pela VIEW vw_respostas_quesitos,
---      que não expõe idade nem data de adesão;
---    - o que mantém os dados do beneficiário fora do alcance da chave pública
---      (ela fica visível no bundle do navegador) é PRIVILÉGIO DE COLUNA: a
---      anon só tem SELECT nas colunas públicas. Vale para a tabela e para a
---      view, que roda como security_invoker.
+--    - o PAINEL lê a TABELA com a mesma chave anon, sempre com lista explícita
+--      de colunas -- `select=*` é negado de propósito;
+--    - o que mantém os dados do beneficiário (idade e data de adesão) fora do
+--      alcance da chave pública, que fica visível no bundle do navegador, é
+--      PRIVILÉGIO DE COLUNA: a anon só tem SELECT nas colunas públicas.
+--      Existiu uma view vw_respostas_quesitos com esse papel; ela foi removida
+--      quando a proteção passou para o privilégio de coluna, que vale igual na
+--      tabela e é um objeto a menos para manter em dia.
 -- ============================================================
 
 -- ------------------------------------------------------------
@@ -185,8 +187,12 @@ create policy "anon localiza a linha do upsert" on public.respostas_quesitos
     for select to anon
     using (true);
 
---  Privilégio de coluna: a anon perde o SELECT amplo e recebe de volta só as
---  colunas públicas. Um "select=idade_beneficiario" na tabela passa a ser
+--  ⚠️ Privilégio de coluna -- esta é a ÚNICA barreira dos dados do
+--  beneficiário, desde que a view saiu. Um `grant select on
+--  public.respostas_quesitos to anon;` amplo, rodado sem pensar, expõe
+--  idade_beneficiario e data_adesao na hora. Reaplicar este arquivo conserta:
+--  ele faz o revoke antes de conceder coluna a coluna.
+--  A anon perde o SELECT amplo e recebe de volta só as Um "select=idade_beneficiario" na tabela passa a ser
 --  negado pelo banco, e não por confiança na aplicação.
 --  (INSERT e UPDATE continuam valendo para TODAS as colunas — o robô precisa
 --  gravar a idade; ele só não pode lê-la de volta.)
@@ -218,73 +224,25 @@ grant select (
 ) on public.respostas_quesitos to anon;
 
 -- ------------------------------------------------------------
---  5. View do painel
---     O dashboard é 100% front-end e a chave anon fica visível no bundle,
---     então ele NÃO lê a tabela: lê esta view, que deixa de fora
---     idade_beneficiario e data_adesao. Assim "nunca mostrar dados do
---     beneficiário" vira uma trava do banco, não uma promessa da tela.
+--  5. A view do painel foi REMOVIDA
 --
---     A view roda com SECURITY INVOKER (ver o alter logo abaixo): ela respeita
---     o RLS e os privilégios de coluna de QUEM CHAMA, em vez de rodar como
---     dono. A privacidade fica em duas camadas — a lista de colunas da view e
---     o privilégio de coluna da seção 4.
+--  Ela existia porque, no desenho original, a tabela não tinha policy de
+--  SELECT: a anon só escrevia, e o painel lia pela view, que não expõe idade
+--  nem data de adesão. Esse desenho caiu quando o upsert do robô exigiu a
+--  policy de SELECT (o `UPDATE ... WHERE` precisa ler a linha) e a proteção
+--  passou para o privilégio de coluna da seção 4 -- que vale igual na tabela.
 --
---     ⚠️ DEPENDÊNCIA, não mexa sem entender: a view só devolve linhas porque a
---     tabela tem a policy de SELECT para anon. Essa policy não está lá por
---     acaso — o upsert do robô precisa dela (o `UPDATE ... WHERE guias` tem de
---     enxergar a linha). Remover a policy quebra AS DUAS coisas de uma vez: o
---     painel fica vazio E o registro volta a falhar em silêncio.
---
---     No Table Editor a view aparece como "Unrestricted": é assim para toda
---     view, que não tem RLS próprio. Não é sinal de que falta proteção.
+--  Com isso a view virou só mais um lugar para lembrar de atualizar a cada
+--  coluna nova, e foi justamente aí que uma migração emperrou. O drop abaixo
+--  limpa a que já existe no banco.
 -- ------------------------------------------------------------
---  DROP + CREATE, e nao "create or replace": o replace so aceita coluna nova
---  no FIM da lista. Como numero_processo entrou no meio (logo apos guias), o
---  replace recusa com "cannot change name of view column" -- e, como o SQL
---  Editor roda o script em transacao, o erro derruba o restante junto. Ao
---  acrescentar coluna no meio da lista de novo, mantenha este drop.
 drop view if exists public.vw_respostas_quesitos;
-create view public.vw_respostas_quesitos as
-select
-    id, created_at, guias, numero_processo, data_documento, arquivo, status,
-    motivo_negativa,
-    carencia_pendente, carencia_lab, carencia_demais, carencia_parto,
-    carencia_urgencia, carencia_consultas, carencia_exames,
-    resposta_d, justificativa_d,
-    resposta_e, justificativa_e,
-    resposta_f, justificativa_f,
-    resposta_g, justificativa_g,
-    h_texto,
-    i_resposta, i_observacao,
-    j_opcao, j_texto,
-    k_opcao, k_texto,
-    l_texto, l_justificativa,
-    m_resposta, m_justificativa,
-    n_percentuais,
-    resposta_o, justificativa_o,
-    resposta_p, justificativa_p,
-    resposta_q, justificativa_q,
-    resposta_r, justificativa_r,
-    resposta_s, justificativa_s,
-    t_texto,
-    qtd_itens, valor_total,
-    assinatura_nome, assinatura_cargo
-from public.respostas_quesitos;
-
-comment on view public.vw_respostas_quesitos is
-    'Leitura pública do painel: tudo da tabela EXCETO idade_beneficiario e data_adesao.';
-
---  Sem isto a view seria SECURITY DEFINER (o padrão) e furaria o RLS da tabela
---  — era o desenho antigo, de quando a tabela ainda não tinha policy de SELECT.
-alter view public.vw_respostas_quesitos set (security_invoker = on);
-
-grant select on public.vw_respostas_quesitos to anon;
 
 -- ============================================================
 --  CONFERÊNCIA — rode depois e compare com o esperado
 -- ============================================================
 -- 1) A view devolve linhas e não tem coluna de beneficiário:
---    select * from public.vw_respostas_quesitos limit 1;
+--    select id, guias, numero_processo from public.respostas_quesitos limit 1;
 --
 -- 2) As policies (esperado: 3 linhas — insert, update e select):
 --    select policyname, cmd from pg_policies
@@ -298,8 +256,11 @@ grant select on public.vw_respostas_quesitos to anon;
 --
 -- 4) Pelo REST, com a chave anon (no SQL Editor você é postgres, então lá
 --    tudo funciona e o teste não valeria):
---      curl "$URL/rest/v1/vw_respostas_quesitos?select=id" -H "apikey: $ANON"
---        -> a lista
+--      curl "$URL/rest/v1/respostas_quesitos?select=id,guias" -H "apikey: $ANON"
+--        -> a lista (coluna publica)
+--      curl "$URL/rest/v1/respostas_quesitos?select=*" -H "apikey: $ANON"
+--        -> 401: o * esbarra nas colunas do beneficiario, e falhar alto e o
+--           comportamento desejado
 --      curl "$URL/rest/v1/respostas_quesitos?select=idade_beneficiario" -H "apikey: $ANON"
 --        -> 403 permission denied for column
 --      curl -X PATCH "$URL/rest/v1/respostas_quesitos?guias=eq.<uma_guia>" ...
@@ -311,22 +272,22 @@ grant select on public.vw_respostas_quesitos to anon;
 -- ============================================================
 -- Volume e valores do período:
 --   select count(*), sum(valor_total), avg(valor_total), sum(qtd_itens)
---     from vw_respostas_quesitos
+--     from respostas_quesitos
 --    where data_documento >= :inicio and data_documento < :fim;
 --
 -- Enquadramento (quesitos d, e, f, g):
 --   select resposta_e, resposta_f, count(*)
---     from vw_respostas_quesitos group by resposta_e, resposta_f;
+--     from respostas_quesitos group by resposta_e, resposta_f;
 --
 -- Carência pendente:
 --   select carencia_pendente, count(*)
---     from vw_respostas_quesitos group by carencia_pendente;
+--     from respostas_quesitos group by carencia_pendente;
 --
 -- Natureza do atendimento e viabilidade administrativa:
 --   select i_resposta, l_texto, count(*)
---     from vw_respostas_quesitos group by i_resposta, l_texto;
+--     from respostas_quesitos group by i_resposta, l_texto;
 --
 -- 2ª fase (gestão): fila de pendentes
---   select guias, created_at from vw_respostas_quesitos
+--   select guias, created_at from respostas_quesitos
 --    where status = 'pendente' order by created_at;
 -- ============================================================
