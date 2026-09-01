@@ -40,6 +40,7 @@ from datetime import date, datetime, timedelta
 from tkinter import messagebox, ttk
 
 import requests
+from urllib.parse import parse_qs, urlparse
 from lxml import etree
 from requests.adapters import HTTPAdapter
 
@@ -253,6 +254,188 @@ def get_headers(token):
     }
 
 
+# O bloco de login abaixo levanta EcoLoginError; aqui ela e a propria EcoError,
+# que a interface ja sabe apresentar ao usuario.
+EcoLoginError = EcoError
+
+
+# --------------------------------------------------------------------------
+# Login do ECO: rota legada + SSO MVOnePass
+# --------------------------------------------------------------------------
+# O ISSEC e os demais clientes migraram o acesso para o MVOnePass. Para quem ja
+# migrou, o endpoint legado accounts-api/login responde 400 "Login ou senha
+# incorreta" com QUALQUER senha, inclusive a nova. get_token tenta o legado
+# (que segue valendo para quem ainda nao migrou) e, quando a credencial e
+# recusada, autentica pelo SSO.
+#
+# O SSO reproduz em requests a mesma sequencia REST que o portal executa no
+# navegador — sem Selenium e sem exigir Chrome instalado (~1,5 s). O client_id
+# vem do proprio accounts-api, entao o mesmo codigo serve ISSEC, Sassepe, GDF e
+# Planserv, e sobrevive a uma troca de client_id pela MV.
+ONEPASS_API = "https://onepass.mv.com.br"
+AUTH_URL_PATH = "/login/onepass/get-auth-url"
+USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36")
+
+
+class _LoginRecusado(Exception):
+    """Interna: o login legado recusou a credencial (usuario migrado ao SSO).
+    Nunca chega ao usuario — vira sucesso pelo SSO ou EcoLoginError."""
+
+
+def _login_legado_eco(usuario, senha, accounts_api):
+    """Rota 1: POST accounts-api/login com a credencial propria do ECO.
+
+    Levanta _LoginRecusado em 400/401/403 (o caso de quem migrou ao OnePass),
+    o que dispara o SSO. Falha de rede e 5xx viram erro direto: se a API esta
+    fora do ar, tentar o SSO tambem so atrasaria o erro."""
+    try:
+        resp = requests.post(
+            "%s/login" % accounts_api,
+            json={"login": usuario, "password": senha},
+            headers={"Content-Type": "application/json"},
+            timeout=30,
+        )
+    except requests.RequestException as e:
+        raise EcoLoginError("Falha de conexao no login do ECO: %s" % e)
+    if resp.status_code in (400, 401, 403):
+        raise _LoginRecusado("%d - %s" % (resp.status_code, resp.text[:200]))
+    if resp.status_code != 200:
+        raise EcoLoginError("Erro no login do ECO: %d - %s"
+                            % (resp.status_code, resp.text[:200]))
+    dados = resp.json()
+    token = (dados.get("maidaToken") or dados.get("token")
+             or dados.get("accessToken"))
+    if not token:
+        raise EcoLoginError("Token nao encontrado na resposta de login do ECO.")
+    return token
+
+
+def _passo_onepass(sessao, metodo, url, contexto, **kw):
+    """Um passo da cadeia do SSO. Converte falha de rede em erro que diz onde
+    quebrou."""
+    try:
+        return sessao.request(metodo, url, timeout=30, **kw)
+    except requests.RequestException as e:
+        raise EcoLoginError("Falha de conexao no login do MVOnePass (%s): %s"
+                            % (contexto, e))
+
+
+def _login_onepass(usuario, senha, accounts_api):
+    """Rota 2: autentica no MVOnePass e devolve o maidaToken do ECO.
+
+      1) accounts-api informa a URL de OAuth do cliente (traz o client_id);
+      2) /api/token/authorize abre o contexto OAuth na sessao;
+      3) /api/auth/presignin valida a credencial e devolve os dados do usuario;
+      4) /api/auth/signin/mfa autentica de fato;
+      5) /api/token/getAuthorizationCode/<uuid> devolve o code do OAuth;
+      6) o accounts-api troca o code e responde 302 para
+         <front>/sso/login?token=<maidaToken> — o token vem na query string.
+    """
+    sessao = requests.Session()
+    sessao.headers.update({
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json, text/plain, */*",
+        "Origin": ONEPASS_API,
+        "Referer": "%s/login" % ONEPASS_API,
+    })
+    try:
+        # 1) URL de OAuth do cliente (client_id correto por tenant)
+        resp = _passo_onepass(sessao, "GET", accounts_api + AUTH_URL_PATH,
+                              "obter a URL de SSO")
+        if resp.status_code != 200 or not resp.text.strip():
+            raise EcoLoginError(
+                "O ECO nao informou a URL de SSO do MVOnePass (%d). "
+                "Este cliente ja migrou para o OnePass?" % resp.status_code)
+        auth_url = resp.text.strip().strip('"')
+        query = parse_qs(urlparse(auth_url).query)
+        client_id = (query.get("client_id") or [""])[0]
+        redirect_uri = (query.get("redirect_uri") or [""])[0]
+        if not client_id or not redirect_uri:
+            raise EcoLoginError("URL de SSO do ECO em formato inesperado: %s"
+                                % auth_url[:120])
+
+        # 2) abre o contexto OAuth na sessao (define os cookies do fluxo)
+        _passo_onepass(sessao, "POST", "%s/api/token/authorize" % ONEPASS_API,
+                       "abrir o contexto OAuth",
+                       json={"client_id": client_id, "environment": "PRD",
+                             "response_type": "code", "redirect_uri": redirect_uri,
+                             "type": "oauth2"})
+
+        # 3) presignin: e aqui que a credencial e conferida
+        resp = _passo_onepass(sessao, "POST", "%s/api/auth/presignin" % ONEPASS_API,
+                              "conferir a credencial",
+                              json={"username": usuario, "password": senha,
+                                    "recaptchaClientResult": ""})
+        if resp.status_code in (400, 401, 403):
+            raise EcoLoginError(
+                "O MVOnePass recusou a credencial — confira usuario e senha no "
+                "acesso.xlsx. (%d - %s)" % (resp.status_code, resp.text[:150]))
+        if resp.status_code != 200:
+            raise EcoLoginError("Erro no MVOnePass ao conferir a credencial: %d - %s"
+                                % (resp.status_code, resp.text[:150]))
+        dados_usuario = resp.json()
+        uuid_usuario = dados_usuario.get("uuidUserData")
+        if not uuid_usuario:
+            raise EcoLoginError("O MVOnePass autenticou mas nao devolveu o "
+                                "identificador do usuario (uuidUserData).")
+
+        # 4) signin: o corpo e o retorno do presignin somado a credencial
+        corpo = dict(dados_usuario)
+        corpo.update({"username": usuario, "password": senha,
+                      "recaptchaClientResult": "", "clientId": client_id})
+        resp = _passo_onepass(sessao, "POST", "%s/api/auth/signin/mfa" % ONEPASS_API,
+                              "autenticar", json=corpo)
+        if resp.status_code in (400, 401, 403):
+            raise EcoLoginError(
+                "O MVOnePass recusou a autenticacao — se a conta exigir segundo "
+                "fator, ela nao pode ser usada pelo robo. (%d - %s)"
+                % (resp.status_code, resp.text[:150]))
+        if resp.status_code != 200:
+            raise EcoLoginError("Erro ao autenticar no MVOnePass: %d - %s"
+                                % (resp.status_code, resp.text[:150]))
+
+        # 5) code do OAuth
+        resp = _passo_onepass(
+            sessao, "GET",
+            "%s/api/token/getAuthorizationCode/%s" % (ONEPASS_API, uuid_usuario),
+            "obter o codigo de autorizacao")
+        if resp.status_code != 200 or not resp.text.strip():
+            raise EcoLoginError("O MVOnePass nao devolveu o codigo de autorizacao: "
+                                "%d - %s" % (resp.status_code, resp.text[:150]))
+        code = resp.text.strip().strip('"')
+
+        # 6) troca do code pelo maidaToken; o token vem na URL do 302
+        resp = _passo_onepass(sessao, "GET", redirect_uri,
+                              "trocar o codigo pelo token do ECO",
+                              params={"code": code}, allow_redirects=False)
+        destino = resp.headers.get("location", "")
+        token = (parse_qs(urlparse(destino).query).get("token") or [None])[0]
+        if not token:
+            # defensivo: se um dia responderem o token em JSON em vez de redirect
+            try:
+                dados = resp.json()
+                token = (dados.get("maidaToken") or dados.get("token")
+                         or dados.get("accessToken"))
+            except ValueError:
+                token = None
+        if not token:
+            raise EcoLoginError("O ECO nao devolveu o token apos o SSO (%d). "
+                                "Destino: %s" % (resp.status_code, destino[:120]))
+        return token
+    finally:
+        sessao.close()
+
+
+def _token_eco(usuario, senha, accounts_api):
+    """Token do ECO pela rota que o usuario tiver: legado e, se ele recusar a
+    credencial, SSO MVOnePass."""
+    try:
+        return _login_legado_eco(usuario, senha, accounts_api)
+    except _LoginRecusado:
+        return _login_onepass(usuario, senha, accounts_api)
+
+
 def get_token(forcar=False):
     """Token Bearer do ECO, cacheado na sessao. `forcar` refaz o login.
 
@@ -262,28 +445,8 @@ def get_token(forcar=False):
         if _token["valor"] and not forcar:
             return _token["valor"]
         usuario, senha = carregar_credenciais()
-        try:
-            resp = SESSION.post(
-                "%s/login" % ACCOUNTS_API,
-                json={"login": usuario, "password": senha},
-                headers={"Content-Type": "application/json"},
-                timeout=TIMEOUT,
-            )
-        except requests.RequestException as e:
-            raise EcoError("Sem conexao com o ECO no login: %s" % e)
-        if resp.status_code in (401, 403):
-            raise EcoError("Usuario ou senha do ECO recusados (HTTP %d).\n"
-                           "Confira o acesso.xlsx." % resp.status_code)
-        if resp.status_code != 200:
-            raise EcoError("Erro no login do ECO: %d - %s"
-                           % (resp.status_code, resp.text[:200]))
-        dados = resp.json()
-        valor = (dados.get("maidaToken") or dados.get("token")
-                 or dados.get("accessToken"))
-        if not valor:
-            raise EcoError("O ECO respondeu ao login sem devolver o token.")
-        _token["valor"] = valor
-        return valor
+        _token["valor"] = _token_eco(usuario, senha, ACCOUNTS_API)
+        return _token["valor"]
 
 
 def _get(url, params=None, contexto="consultar o ECO"):
