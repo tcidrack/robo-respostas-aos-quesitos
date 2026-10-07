@@ -1965,7 +1965,7 @@ QUESITOS_FINAIS = [
 VIABILIDADES = ["autorizado", "não autorizado", "parcialmente autorizado"]
 
 FONTE_ROTULO = ("TkDefaultFont", 9, "bold")
-AZUL = "#00539f"
+AZUL = "#006BFF"  # azul Maida
 
 
 # --------------------------------------------------------------------
@@ -2050,10 +2050,155 @@ def salvar_assinatura(nome, cargo=""):
         pass  # lembrar a assinatura e conveniencia, nao pode travar a geracao
 
 
+# ======================================================================
+# IDENTIDADE VISUAL MAIDA
+# So aparencia: cabecalho com a logo e cores. Nao cria, remove nem
+# reordena nenhum campo das janelas.
+# ======================================================================
+MAIDA_AZUL = "#006BFF"
+MAIDA_AZUL_ESCURO = "#0052C4"
+MAIDA_AMARELO = "#FFC800"
+MAIDA_ROSA = "#E6007E"
+MAIDA_ALTURA_CABECALHO = 92  # px somados a altura da janela p/ caber a faixa
+
+# Logo branca "maida health" (PNG 150x69, fundo transparente) embutida para
+# funcionar quando o lancador baixa so este .py do GitHub.
+_LOGO_MAIDA_B64 = (
+    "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"
+)
+
+
+def aplicar_tema_maida(janela):
+    """Fundo branco e titulos dos blocos em azul Maida (antes de criar os widgets)."""
+    janela.configure(bg="white")
+    janela.option_add("*Background", "white")
+    janela.option_add("*Frame.Background", "white")
+    janela.option_add("*Labelframe.foreground", MAIDA_AZUL)
+    janela.option_add("*Button.Background", "#F2F6FF")
+    janela.option_add("*Button.ActiveBackground", "#DCE7FF")
+    janela.option_add("*selectBackground", MAIDA_AZUL)
+    janela.option_add("*selectForeground", "white")
+    try:
+        estilo = ttk.Style(janela)
+        estilo.configure("TCheckbutton", background="white")
+        estilo.configure("TRadiobutton", background="white")
+        estilo.map("TCombobox",
+                   fieldbackground=[("readonly", "white")],
+                   selectbackground=[("readonly", MAIDA_AZUL)],
+                   selectforeground=[("readonly", "white")])
+        janela.option_add("*TCombobox*Listbox.selectBackground", MAIDA_AZUL)
+    except tk.TclError:
+        pass
+
+
+def aplicar_cabecalho_maida(janela, compacto=False):
+    """Faixa azul com a logo no topo + linha amarela com detalhe rosa."""
+    faixa = tk.Frame(janela, bg=MAIDA_AZUL)
+    faixa.pack(side="top", fill="x")
+    try:
+        cheia = tk.PhotoImage(master=janela, data=_LOGO_MAIDA_B64)
+        menor = cheia.subsample(2)
+        logo = tk.Label(faixa, image=menor if compacto else cheia, bg=MAIDA_AZUL, bd=0)
+        logo.imagens = (cheia, menor)  # mantem a referencia (senao a imagem some)
+    except tk.TclError:
+        logo = tk.Label(faixa, text="maida health", fg="white", bg=MAIDA_AZUL,
+                        font=("Segoe UI", 12 if compacto else 16, "bold"))
+        logo.imagens = None
+    logo.pack(pady=(5, 5) if compacto else (10, 9))
+    janela._logo_maida = logo  # usado por encaixar_na_tela_maida
+    detalhe = tk.Frame(janela, bg=MAIDA_AMARELO, height=4)
+    detalhe.pack(side="top", fill="x")
+    tk.Frame(detalhe, bg=MAIDA_ROSA, width=48, height=4).place(relx=1.0, anchor="ne")
+    return faixa
+
+
+def _area_util_maida(janela):
+    """(x, y, largura, altura) da area util da tela, sem a barra de tarefas."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0):
+            return r.left, r.top, r.right - r.left, r.bottom - r.top
+    except Exception:
+        pass
+    return 0, 0, janela.winfo_screenwidth(), janela.winfo_screenheight() - 80
+
+
+def encaixar_na_tela_maida(janela, largura, altura_desejada=None):
+    """Dimensiona a janela para nunca passar da area util da tela.
+
+    Sem altura_desejada usa a altura que o conteudo pede. Se nao couber,
+    troca a logo pela versao compacta; o que ainda faltar e cortado da
+    altura (as janelas encolhem a area com rolagem).
+    """
+    x0, y0, larg_util, alt_util = _area_util_maida(janela)
+    alt_util -= 40  # barra de titulo da janela
+
+    def medir():
+        janela.update_idletasks()
+        return altura_desejada or janela.winfo_reqheight() + 10
+
+    altura = medir()
+    logo = getattr(janela, "_logo_maida", None)
+    if altura > alt_util and logo is not None and getattr(logo, "imagens", None):
+        logo.configure(image=logo.imagens[1])
+        logo.pack_configure(pady=(5, 5))
+        altura = medir()
+        if altura_desejada:
+            altura -= MAIDA_ALTURA_CABECALHO // 2
+    altura = min(altura, alt_util)
+    largura = min(largura, larg_util)
+    x = x0 + max(0, (larg_util - largura) // 2)
+    janela.geometry("%dx%d+%d+%d" % (largura, altura, x, y0))
+
+
 def iniciar_interface():
     root = tk.Tk()
     root.title("Robô Resposta aos Quesitos — INAS")
-    altura = min(780, root.winfo_screenheight() - 110)
+    aplicar_tema_maida(root)
+    aplicar_cabecalho_maida(root)
+    altura = min(780 + MAIDA_ALTURA_CABECALHO, root.winfo_screenheight() - 110)
     root.geometry("720x%d+%d+10"
                   % (altura, max(0, (root.winfo_screenwidth() - 720) // 2)))
     root.minsize(620, 460)
@@ -2064,10 +2209,10 @@ def iniciar_interface():
 
     # --- Rodape: empacotado ANTES da area rolavel e ancorado embaixo, para
     #     nunca ser espremido para fora da janela quando falta altura ---
-    btn_gerar = tk.Button(root, text="Gerar Documento", bg="blue", fg="white",
+    btn_gerar = tk.Button(root, text="Gerar Documento", bg=MAIDA_AZUL, fg="white",
                           font=FONTE_ROTULO)
     btn_gerar.pack(side="bottom", pady=8)
-    label_status = tk.Label(root, text="Pronto", fg="blue")
+    label_status = tk.Label(root, text="Pronto", fg=MAIDA_AZUL)
     label_status.pack(side="bottom", pady=(0, 2))
 
     # --- Area rolavel ---
