@@ -15,3 +15,7 @@ cargo =
 
 [github]
 token = COLE_AQUI_O_TOKEN
+
+[supabase]
+; Token dos robos (cabecalho x-robo-token). Sem ele o Supabase recusa a gravacao.
+robo_token = COLE_AQUI_O_TOKEN_DOS_ROBOS

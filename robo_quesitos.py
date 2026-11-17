@@ -1726,6 +1726,39 @@ SUPABASE_KEY = _SECRETS.get("SUPABASE_KEY", "")
 _supabase = {"client": None, "tentou": False}
 
 
+def _ler_robo_token():
+    """Token dos robos (cabecalho x-robo-token). Sem ele o RLS do Supabase recusa
+    a gravacao. Vem do config.ini ao lado do .exe, secao [supabase], chave
+    robo_token. A variavel de ambiente SUPABASE_ROBO_TOKEN sobrescreve (dev)."""
+    import configparser
+    token = os.environ.get("SUPABASE_ROBO_TOKEN", "").strip()
+    if token:
+        return token
+    cfg = configparser.ConfigParser()
+    try:
+        cfg.read(os.path.join(os.getcwd(), "config.ini"), encoding="utf-8")
+        return cfg.get("supabase", "robo_token", fallback="").strip()
+    except Exception:
+        return ""
+
+
+# Token embutido: chega nas maquinas pelo auto-update (sem trocar config.ini).
+# config.ini [supabase] robo_token ou SUPABASE_ROBO_TOKEN sobrescrevem.
+_ROBO_TOKEN_PADRAO = "YZRcbsUk6JHEajqSzfxV11cO0b2Z-uRrDXbD4TAVuf8"
+ROBO_TOKEN = _ler_robo_token() or _ROBO_TOKEN_PADRAO
+
+
+def _criar_client_supabase(url, key):
+    """create_client ja com o cabecalho x-robo-token (ver _ler_robo_token)."""
+    if ROBO_TOKEN:
+        try:
+            from supabase import ClientOptions
+            return create_client(url, key, options=ClientOptions(headers={"x-robo-token": ROBO_TOKEN}))
+        except ImportError:
+            pass
+    return create_client(url, key)
+
+
 def get_supabase():
     """Client do Supabase, ou None quando nao da (lib ausente ou credenciais
     nao configuradas). Tolerante: o registro nunca derruba a automacao."""
@@ -1742,7 +1775,7 @@ def get_supabase():
         print("[banco] credenciais ausentes; registro desativado.")
         return None
     try:
-        _supabase["client"] = create_client(SUPABASE_URL, SUPABASE_KEY)
+        _supabase["client"] = _criar_client_supabase(SUPABASE_URL, SUPABASE_KEY)
         return _supabase["client"]
     except Exception as e:
         print("[banco] erro ao conectar: %s" % e)
